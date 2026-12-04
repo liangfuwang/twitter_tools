@@ -75,6 +75,7 @@ const TT_SECTIONS = [
       { key: "compactNav", label: "紧凑左侧栏（更窄，字号适中）", on: true },
       { key: "widenTimeline", label: "加宽时间线（最宽 900px）", on: true },
       { key: "bigTabs", label: "顶部标签字号与左栏一致（17px）" },
+      { key: "portraitFocus", label: "竖屏时自动隐藏左侧栏，时间线铺满（鼠标移到窗口左边缘时展开）" },
     ],
   },
 ];
@@ -85,6 +86,36 @@ const TT_SECTIONS = [
 const TT_DEFAULTS = Object.fromEntries(
   TT_SECTIONS.flatMap((s) => s.options.map((o) => [o.key, Boolean(o.inject || o.hidden || o.on)]))
 );
+
+// How each native left-nav item is recognised (same selectors as content.css). X's icon-only layout, used in narrow
+// windows, renders no labels; with portraitFocus content.js adds them so the slid-out nav reads like the wide one.
+const TT_NAV_MATCH = {
+  navHome: { testid: "AppTabBar_Home_Link" },
+  navExplore: { testid: "AppTabBar_Explore_Link" },
+  navNotifications: { testid: "AppTabBar_Notifications_Link" },
+  navMessages: { testid: "AppTabBar_DirectMessage_Link" },
+  navCalls: { href: "/i/calls" },
+  navGrok: { href: "/i/grok" },
+  navPremium: { href: "/i/premium" },
+  navCreatorStudio: { href: "/i/jf/creators/studio" },
+  navArticles: { href: "/compose/articles" },
+  navHistory: { href: "/i/history" },
+  navProfile: { testid: "AppTabBar_Profile_Link" },
+  navMore: { testid: "AppTabBar_More_Menu" },
+};
+
+// Label for a nav item {testid, href, inject, aria}: the popup's label for known items (injected links carry their
+// option key), otherwise X's aria-label without its parenthesised status, e.g. "提醒（17 条未读 提醒）" -> "提醒".
+function ttNavLabel(item) {
+  const options = TT_SECTIONS[0].options;
+  const key = item.inject || Object.keys(TT_NAV_MATCH).find((k) => {
+    const m = TT_NAV_MATCH[k];
+    return m.testid ? m.testid === item.testid : m.href === item.href;
+  });
+  const known = key && options.find((o) => o.key === key);
+  if (known) return known.label;
+  return (item.aria || "").replace(/\s*[（(].*$/, "").trim();
+}
 
 // User notes are stored in chrome.storage.local (too large for sync's 8KB per-item quota) as { handle: note }.
 const TT_NOTES_KEY = "ttNotes";

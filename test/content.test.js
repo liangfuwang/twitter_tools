@@ -2,7 +2,30 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./helpers");
 
-function setup(withText) {
+// Minimal element for the nav-label tests: children, :scope > .tt-nav-label lookup, append/remove.
+function fakeEl(props = {}) {
+  const el = {
+    className: "", textContent: "", style: {}, children: [], attrs: {}, ...props,
+    get firstElementChild() { return this.children[0] || null; },
+    getAttribute(key) { return this.attrs[key] ?? null; },
+    append(child) { child.parent = this; this.children.push(child); },
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); },
+    querySelector(selector) {
+      if (selector === ":scope > .tt-nav-label") return this.children.find(c => c.className === "tt-nav-label") || null;
+      if (selector === "svg") return this.svg || null;
+      return null;
+    },
+  };
+  for (const child of el.children) child.parent = el;
+  return el;
+}
+
+function navItem(aria, extraPillChildren = []) {
+  const pill = fakeEl({ svg: { color: "rgb(1, 2, 3)" }, children: [fakeEl({ className: "icon" }), ...extraPillChildren] });
+  return fakeEl({ attrs: { "aria-label": aria }, children: [pill] });
+}
+
+function setup(withText, page = {}) {
   const links = new Map();
   class Link {
     constructor() {
@@ -20,7 +43,7 @@ function setup(withText) {
     remove() { links.delete(this.attrs["data-tt-inject"]); }
   }
   const template = new Link();
-  const nav = { querySelector(selector) {
+  const nav = { children: page.navItems || [], querySelector(selector) {
     if (selector.includes("Explore_Link")) return template;
     if (selector.includes("More_Menu")) return { before: link => links.set(link.attrs["data-tt-inject"], link) };
     if (selector.includes("Profile_Link")) return { getAttribute: () => "/viewer" };
@@ -32,15 +55,24 @@ function setup(withText) {
   const { ttApply, ttInject } = load("src/content.js", ["ttApply", "ttInject"], {
     TT_DEFAULTS: defaults,
     TT_SECTIONS: [{ options: [{ key: "navLists", label: "列表", inject: "{user}/lists" }] }],
+    ttNavLabel: item => item.aria,
     ttLoadSettings: () => new Promise(() => {}),
-    document: { documentElement: { classList: { toggle() {} } }, querySelector: () => nav },
+    document: {
+      documentElement: { classList: { toggle() {} }, style: { setProperty: (key, value) => (page.vars ||= []).push([key, value]) } },
+      body: page.body,
+      createElement: () => fakeEl(),
+      querySelector: () => nav,
+    },
     chrome: { runtime, storage: { onChanged: { addListener() {} } } },
     ttAlive: load("src/settings.js", ["ttAlive"], { chrome: { runtime } }).ttAlive,
     requestAnimationFrame: fn => fn(),
     MutationObserver: class { constructor(fn) { observer.fire = fn; } observe() {} disconnect() { observer.disconnected = true; } },
-    getComputedStyle: el => { assert.ok(el); return { color: "rgb(15, 20, 25)" }; },
+    getComputedStyle: el => { assert.ok(el); return { color: el.color || "rgb(15, 20, 25)", backgroundColor: el.bg }; },
   });
-  return { links, runtime, observer, show: () => ttApply({ ...defaults, navLists: false }), hide: () => ttApply(defaults), inject: ttInject };
+  return {
+    links, runtime, observer, apply: ttApply,
+    show: () => ttApply({ ...defaults, navLists: false }), hide: () => ttApply(defaults), inject: ttInject,
+  };
 }
 
 for (const withText of [false, true]) {
@@ -74,4 +106,41 @@ test("an orphaned copy after an extension reload stops re-injecting with its sta
   env.observer.fire();
   assert.equal(env.observer.disconnected, true);
   assert.equal(env.links.size, 0);
+});
+
+test("portrait focus gives the overlaid nav the page background and rewrites it only when it changes", () => {
+  const page = { body: { bg: "rgb(255, 255, 255)" } };
+  const env = setup(false, page);
+  env.apply({ navLists: true, portraitFocus: false });
+  assert.equal(page.vars, undefined); // Off: no style writes.
+  env.apply({ navLists: true, portraitFocus: true });
+  assert.deepEqual(page.vars, [["--tt-page-bg", "rgb(255, 255, 255)"]]);
+  env.observer.fire();
+  assert.equal(page.vars.length, 1);
+  page.body.bg = "rgb(21, 32, 43)"; // X switched to the dim theme.
+  env.observer.fire();
+  assert.deepEqual(page.vars.at(-1), ["--tt-page-bg", "rgb(21, 32, 43)"]);
+});
+
+test("portrait focus tolerates running before <body> exists", () => {
+  const page = {};
+  const env = setup(false, page);
+  assert.doesNotThrow(() => env.apply({ navLists: true, portraitFocus: true }));
+  assert.equal(page.vars, undefined);
+});
+
+test("portrait focus labels icon-only nav items, keeps X's own labels, and removes ours when turned off", () => {
+  const icon = navItem("主页");
+  const labelled = navItem("探索", [fakeEl({ className: "native-label" })]);
+  const page = { navItems: [icon, labelled] };
+  const env = setup(false, page);
+  env.apply({ navLists: true, portraitFocus: true });
+  const label = icon.firstElementChild.querySelector(":scope > .tt-nav-label");
+  assert.equal(label.textContent, "主页");
+  assert.equal(label.style.color, "rgb(1, 2, 3)");
+  assert.equal(labelled.firstElementChild.querySelector(":scope > .tt-nav-label"), null);
+  env.observer.fire(); // Re-scan after a mutation is a no-op.
+  assert.equal(icon.firstElementChild.children.length, 2);
+  env.apply({ navLists: true, portraitFocus: false });
+  assert.equal(icon.firstElementChild.querySelector(":scope > .tt-nav-label"), null);
 });

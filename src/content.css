@@ -55,6 +55,61 @@ html.tt-widenTimeline [data-testid="primaryColumn"] {
 /* The timeline's own wrapper (parent of its <section>) is capped at 600px, which left posts narrow inside the wider column. */
 html.tt-widenTimeline [data-testid="primaryColumn"] div:has(> section) { max-width: none !important; width: 100% !important; }
 
+/* Portrait focus: in a window taller than it is wide (e.g. on a portrait monitor) the left nav leaves the layout and
+   slides off to the left, keeping an 8px strip at the window edge; hovering or focusing it brings the nav back over the
+   timeline. The timeline then fills the full width and the right sidebar is hidden. Rules come after compactNav and
+   widenTimeline so they win at equal specificity. --tt-page-bg is the page background, synced by content.js. */
+@media (orientation: portrait) {
+  html.tt-portraitFocus header[role="banner"] {
+    position: fixed !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    z-index: 30 !important;
+    flex: none !important;
+    width: auto !important;
+    min-width: 0 !important;
+    background-color: var(--tt-page-bg, #fff) !important;
+    border-right: 1px solid rgba(113, 118, 123, 0.3);
+    transform: translateX(calc(-100% + 8px));
+    transition: transform 0.2s ease 0.3s, box-shadow 0.2s ease 0.3s;
+  }
+  /* Short delay on open, so passing the mouse over the edge (e.g. towards another monitor) does not flash the nav. */
+  html.tt-portraitFocus header[role="banner"]:hover,
+  html.tt-portraitFocus header[role="banner"]:focus-within {
+    transform: none;
+    box-shadow: 0 0 15px rgba(101, 119, 134, 0.3);
+    transition-delay: 0.15s;
+  }
+  /* Menus, hover cards and dialogs are portalled into #layers; keep them above the open nav. */
+  html.tt-portraitFocus #layers { z-index: 31 !important; }
+  html.tt-portraitFocus [data-testid="sidebarColumn"] { display: none !important; }
+  html.tt-portraitFocus main[role="main"],
+  html.tt-portraitFocus main[role="main"] > div,
+  html.tt-portraitFocus main[role="main"] > div > div,
+  html.tt-portraitFocus main[role="main"] > div > div > div,
+  html.tt-portraitFocus [data-testid="primaryColumn"] {
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+  html.tt-portraitFocus [data-testid="primaryColumn"] div:has(> section) { max-width: none !important; width: 100% !important; }
+  /* The icon-only nav centres its items; align them left like the wide layout so icons and labels line up. */
+  html.tt-portraitFocus header[role="banner"] :is(nav, div:has(> nav), div:has(> div > nav)),
+  html.tt-portraitFocus header[role="banner"] nav > * { align-items: flex-start !important; }
+  html.tt-portraitFocus .tt-nav-label {
+    display: block;
+    margin: 0 16px 0 20px;
+    font: 20px/24px TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    white-space: nowrap;
+  }
+  html.tt-portraitFocus.tt-compactNav .tt-nav-label { font-size: 17px; margin-left: 16px; }
+  html.tt-portraitFocus header[role="banner"] nav a[aria-current="page"] .tt-nav-label { font-weight: 700; }
+}
+/* Labels added by content.js for portraitFocus stay hidden in landscape windows. */
+.tt-nav-label { display: none; }
+
 /* User notes (src/notes.js) */
 .tt-note-pill { display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 8px; border-radius: 9999px; background: #3c81df; color: #fff; font-size: 12px; font-weight: 400; line-height: 16px; white-space: nowrap; cursor: pointer; vertical-align: middle; }
 .tt-note-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 34px; border-radius: 9999px; color: rgb(113, 118, 123); cursor: pointer; transition: background-color 0.2s, color 0.2s; }

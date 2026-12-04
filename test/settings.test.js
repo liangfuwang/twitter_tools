@@ -5,6 +5,7 @@ const { load } = require("./helpers");
 const api = load("src/settings.js", [
   "TT_SECTIONS",
   "TT_DEFAULTS",
+  "ttNavLabel",
   "ttNoteHandleFromHref",
   "ttNoteMentionText",
   "ttNormalizeNotes",
@@ -25,6 +26,7 @@ test("defaults: inject/hidden/on options are true, others false", () => {
   assert.equal(api.TT_DEFAULTS.navHome, false);
   assert.equal(api.TT_DEFAULTS.navCreatorStudio, false);
   assert.equal(api.TT_DEFAULTS.navArticles, false);
+  assert.equal(api.TT_DEFAULTS.portraitFocus, false); // Changes the layout of tall windows: opt-in.
 });
 
 test("every native left-menu option has a CSS rule", () => {
@@ -101,4 +103,13 @@ test("ttParseUser falls back to legacy fields and rejects non-users", () => {
   assert.equal(u.protected, true);
   assert.equal(api.ttParseUser({ __typename: "UserUnavailable" }), null);
   assert.equal(api.ttParseUser(undefined), null);
+});
+
+test("nav labels use the popup's names, injected keys, and X's aria-label without its status", () => {
+  assert.equal(api.ttNavLabel({ testid: "AppTabBar_Home_Link", href: "/home", aria: "主页" }), "首页");
+  assert.equal(api.ttNavLabel({ testid: "AppTabBar_Notifications_Link", aria: "提醒（17 条未读 提醒）" }), "通知");
+  assert.equal(api.ttNavLabel({ href: "/i/grok", aria: "Grok" }), "Grok");
+  assert.equal(api.ttNavLabel({ inject: "navLists", href: "/me/lists" }), "列表");
+  assert.equal(api.ttNavLabel({ href: "/i/new-thing", aria: "新功能（3 条未读）" }), "新功能");
+  assert.equal(api.ttNavLabel({ href: "/i/x" }), "");
 });

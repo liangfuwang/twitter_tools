@@ -8,7 +8,56 @@ function ttApply(settings) {
     document.documentElement.classList.toggle("tt-" + key, Boolean(settings[key]));
   }
   ttInject();
+  ttLabelNav(true);
   ttStripTitle();
+  ttSyncPageBg();
+}
+
+// portraitFocus: X's icon-only nav has no text, so add a label to each item (shown by content.css only in portrait
+// windows). Skips items that already carry X's own label (wide layout) and removes ours when the option is off.
+// The label takes the icon's colour; recolour (e.g. after a theme change) only on settings changes, not per mutation.
+function ttLabelNav(recolor) {
+  const nav = document.querySelector('header[role="banner"] nav');
+  if (!nav) return;
+  for (const item of nav.children) {
+    const pill = item.firstElementChild;
+    if (!pill) continue;
+    let label = pill.querySelector(":scope > .tt-nav-label");
+    const native = [...pill.children].some((c, i) => i > 0 && c !== label);
+    if (!ttSettings.portraitFocus || native) {
+      label?.remove();
+      continue;
+    }
+    const text = ttNavLabel({
+      testid: item.getAttribute("data-testid"),
+      href: item.getAttribute("href"),
+      inject: item.getAttribute("data-tt-inject"),
+      aria: item.getAttribute("aria-label"),
+    });
+    if (!text) continue;
+    const fresh = !label;
+    if (fresh) {
+      label = document.createElement("div");
+      label.className = "tt-nav-label";
+      pill.append(label);
+    }
+    if (label.textContent !== text) label.textContent = text;
+    if (fresh || recolor) {
+      const color = getComputedStyle(pill.querySelector("svg") || pill).color;
+      if (label.style.color !== color) label.style.color = color;
+    }
+  }
+}
+
+// With portraitFocus the left nav overlays the timeline, so it needs the page background (X sets it inline on
+// <body>; the Claude theme overrides it). Only writes the CSS variable when the colour changes.
+let ttPageBg = "";
+function ttSyncPageBg() {
+  if (!ttSettings.portraitFocus || !document.body) return;
+  const bg = getComputedStyle(document.body).backgroundColor;
+  if (!bg || bg === ttPageBg) return;
+  ttPageBg = bg;
+  document.documentElement.style.setProperty("--tt-page-bg", bg);
 }
 
 // 24x24 icon paths for the links injected into the left nav.
@@ -103,7 +152,9 @@ const ttObserver = new MutationObserver(() => {
   requestAnimationFrame(() => {
     ttQueued = false;
     ttInject();
+    ttLabelNav(false);
     ttStripTitle();
+    ttSyncPageBg();
   });
 });
 ttObserver.observe(document.documentElement, { childList: true, subtree: true });
