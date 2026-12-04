@@ -30,12 +30,12 @@ function setup(withText, page = {}) {
   class Link {
     constructor() {
       this.attrs = { "data-testid": "AppTabBar_Explore_Link", "aria-current": "page" };
-      this.firstElementChild = { style: {} };
+      this.firstElementChild = { style: {}, children: [{ className: "icon" }, ...(withText ? [{ className: "label" }] : [])] };
       this.text = withText ? { textContent: "探索" } : null;
       this.path = { setAttribute: (key, value) => { this.icon = value; } };
       this.events = {};
     }
-    cloneNode() { return new Link(); }
+    cloneNode() { const copy = new Link(); copy.firstElementChild.children = [...this.firstElementChild.children]; return copy; }
     querySelector(selector) { return selector === "svg path" ? this.path : this.text; }
     setAttribute(key, value) { this.attrs[key] = value; }
     removeAttribute(key) { delete this.attrs[key]; }
@@ -70,7 +70,7 @@ function setup(withText, page = {}) {
     getComputedStyle: el => { assert.ok(el); return { color: el.color || "rgb(15, 20, 25)", backgroundColor: el.bg }; },
   });
   return {
-    links, runtime, observer, apply: ttApply,
+    links, runtime, observer, apply: ttApply, template,
     show: () => ttApply({ ...defaults, navLists: false }), hide: () => ttApply(defaults), inject: ttInject,
   };
 }
@@ -143,4 +143,19 @@ test("portrait focus labels icon-only nav items, keeps X's own labels, and remov
   assert.equal(icon.firstElementChild.children.length, 2);
   env.apply({ navLists: true, portraitFocus: false });
   assert.equal(icon.firstElementChild.querySelector(":scope > .tt-nav-label"), null);
+});
+
+test("an injected shortcut is copied again when X switches between labelled and icon-only navigation", () => {
+  const env = setup(true); // Copied while X showed the labelled nav.
+  env.show();
+  const first = env.links.get("navLists");
+  env.inject();
+  assert.equal(env.links.get("navLists"), first); // Same layout: kept.
+  env.template.firstElementChild.children = [{ className: "icon" }]; // X switched to icon-only.
+  env.inject();
+  const second = env.links.get("navLists");
+  assert.notEqual(second, first);
+  assert.equal(second.firstElementChild.children.length, 1);
+  env.inject();
+  assert.equal(env.links.get("navLists"), second);
 });

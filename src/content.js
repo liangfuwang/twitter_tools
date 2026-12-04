@@ -13,6 +13,12 @@ function ttApply(settings) {
   ttSyncPageBg();
 }
 
+// Whether a nav item carries X's own label (labelled layout): its inner row has more than the icon, ignoring ours.
+function ttHasNativeLabel(item) {
+  const kids = item.firstElementChild?.children || [];
+  return [...kids].some((c, i) => i > 0 && c.className !== "tt-nav-label");
+}
+
 // portraitFocus: X's icon-only nav has no text, so add a label to each item (shown by content.css only in portrait
 // windows). Skips items that already carry X's own label (wide layout) and removes ours when the option is off.
 // The label takes the icon's colour; recolour (e.g. after a theme change) only on settings changes, not per mutation.
@@ -23,8 +29,7 @@ function ttLabelNav(recolor) {
     const pill = item.firstElementChild;
     if (!pill) continue;
     let label = pill.querySelector(":scope > .tt-nav-label");
-    const native = [...pill.children].some((c, i) => i > 0 && c !== label);
-    if (!ttSettings.portraitFocus || native) {
+    if (!ttSettings.portraitFocus || ttHasNativeLabel(item)) {
       label?.remove();
       continue;
     }
@@ -104,10 +109,16 @@ function ttInject() {
   for (const section of TT_SECTIONS) {
     for (const { key, label, inject } of section.options) {
       if (!inject) continue;
-      const existing = nav.querySelector('[data-tt-inject="' + key + '"]');
+      let existing = nav.querySelector('[data-tt-inject="' + key + '"]');
       if (ttSettings[key]) {
         existing?.remove();
         continue;
+      }
+      // A clone keeps the layout it was copied in. When X switches between the labelled and icon-only nav (window
+      // resized or moved to another monitor), copy it again so it matches its neighbours.
+      if (existing && ttHasNativeLabel(existing) !== ttHasNativeLabel(template)) {
+        existing.remove();
+        existing = null;
       }
       if (existing) continue;
       const link = template.cloneNode(true);
