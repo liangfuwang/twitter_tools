@@ -22,10 +22,16 @@ let ttShareButton = null;
 document.addEventListener(
   "click",
   (e) => {
-    const btn = e.target.closest?.('article button[aria-haspopup="menu"]');
-    if (btn) {
-      ttShareButton = btn.closest('[role="group"]') && !btn.closest('[data-testid="retweet"], [data-testid="unretweet"], [data-testid="caret"]') ? btn : null;
-    }
+    const btn = e.target.closest?.('article button[aria-haspopup="menu"], article button[data-engagement-action="share"]');
+    if (!btn) return;
+    const action = btn.closest("[data-engagement-action]")?.dataset?.engagementAction;
+    const legacyShare = btn.closest('[role="group"]') &&
+      !btn.closest('[data-testid="retweet"], [data-testid="unretweet"], [data-testid="caret"]');
+    ttShareButton = (action ? action === "share" : legacyShare) ? btn : null;
+    // Some versions mount the popup on pointer-down, before this click is delivered.
+    if (action === "share") requestAnimationFrame(() => {
+      if (ttAlive() && ttShareButton === btn) ttInjectExport();
+    });
   },
   true
 );
@@ -49,9 +55,7 @@ function ttDownload(href, filename) {
 }
 
 function ttStatusInfo(article) {
-  const href = article.querySelector("time")?.closest("a")?.getAttribute("href") || "";
-  const [, handle, id] = href.match(/^\/([^/]+)\/status\/(\d+)/) || [];
-  return { handle: handle || "tweet", id: id || String(Date.now()), url: href ? "https://x.com" + href : location.href };
+  return ttPostStatus(article) || { handle: "tweet", id: String(Date.now()), url: location.href };
 }
 
 // Drawing cross-origin video frames (or page-owned canvases) taints the export canvas.
@@ -78,11 +82,25 @@ function ttStaticMedia(copy, url) {
   }
 }
 
+// Notes are local aliases. Restore the author's text on a detached copy for both exports.
+function ttExportCopy(article) {
+  const copy = article.cloneNode(true);
+  copy.setAttribute("data-tt-export-copy", "");
+  for (const pill of copy.querySelectorAll(".tt-note-pill")) pill.remove();
+  for (const link of copy.querySelectorAll("a[data-tt-orig]")) {
+    link.textContent = link.dataset.ttOrig;
+    link.removeAttribute("data-tt-orig");
+  }
+  return copy;
+}
+
 // X renders some parts in ways that do not survive html-to-image (rolling view-count digits, header buttons), so the
 // image is taken from an off-screen copy of the post with those parts removed or flattened.
 function ttCleanCopy(article) {
-  const copy = article.cloneNode(true);
-  const bar = copy.querySelector('[data-testid="reply"]')?.closest('[role="group"]');
+  const copy = ttExportCopy(article);
+  const bar = copy.querySelector('[data-testid="reply"]')?.closest('[role="group"]') ||
+    copy.querySelector('[data-engagement-action="reply"]')?.parentElement;
+  for (const el of copy.querySelectorAll('button[data-slot="xds-menu-trigger"], .tt-ui-follow')) el.remove();
   let parent = bar?.parentElement;
   bar?.remove();
   while (parent && parent !== copy && !parent.firstElementChild) {
@@ -95,7 +113,7 @@ function ttCleanCopy(article) {
   const views = copy.querySelector('a[href$="/analytics"]');
   const source = article.querySelector('a[href$="/analytics"]');
   const row = views?.parentElement;
-  if (row && source) {
+  if (row && source && !views.hasAttribute("data-base-ui-tooltip-trigger")) {
     const style = getComputedStyle(source.parentElement.firstElementChild);
     const part = (text, bold) => {
       const span = document.createElement("span");
@@ -114,7 +132,7 @@ function ttCleanCopy(article) {
   if (quotes && related) {
     let row = quotes;
     while (row.parentElement && !row.contains(related)) row = row.parentElement;
-    if (!row.querySelector('[data-testid="tweetText"]') && row !== copy) row.remove();
+    if (!row.querySelector(TT_POST_TEXT) && row !== copy) row.remove();
   }
   // Names and handles are ellipsised to widths measured with X's own font; let them run to full length.
   for (const el of copy.querySelectorAll('[data-testid="User-Name"], [data-testid="User-Name"] *')) {
@@ -171,9 +189,9 @@ const ttBigImage = (src) => src.replace(/([?&])name=\w+/, "$1name=large");
 
 // Collects text and media for the post itself (root = article, quote = null) or its quoted post.
 function ttPartToMd(root, inQuote) {
-  const belongs = (el) => (el.closest('div[role="link"]') !== null) === inQuote;
+  const belongs = el => (el.closest("article") !== root || !!el.closest('div[role="link"]')) === inQuote;
   const parts = [];
-  const text = Array.from(root.querySelectorAll('[data-testid="tweetText"]')).find(belongs);
+  const text = Array.from(root.querySelectorAll(TT_POST_TEXT)).find(belongs);
   if (text) parts.push(ttTextToMd(text).trim());
   const images = Array.from(root.querySelectorAll('img[src*="pbs.twimg.com/media/"]'))
     .filter(belongs)
@@ -182,18 +200,25 @@ function ttPartToMd(root, inQuote) {
   return parts;
 }
 
-function ttExportMarkdown(article) {
-  const info = ttStatusInfo(article);
-  const name = article.querySelector('[data-testid="User-Name"]')?.innerText.split("\n")[0] || info.handle;
-  const time = article.querySelector("time")?.getAttribute("datetime");
+function ttExportName(root) {
+  const name = root.querySelector('[data-anchor-to-hovered-child] [dir="auto"], [data-testid="User-Name"]');
+  const display = name?.matches('[data-testid="User-Name"]') ? name.querySelector('div[dir]') || name : name;
+  return display?.textContent.trim();
+}
+
+function ttExportMarkdown(source) {
+  const info = ttStatusInfo(source);
+  const article = ttExportCopy(source);
+  const name = ttExportName(article) || info.handle;
+  const time = info.createdAt;
   const when = time ? new Date(time).toLocaleString("sv-SE").slice(0, 16) : "";
   const blocks = ["**" + name + "** ([@" + info.handle + "](https://x.com/" + info.handle + "))" + (when ? " · " + when : "")];
   blocks.push(...ttPartToMd(article, false));
-  if (article.querySelector('[data-testid="videoPlayer"]')) blocks.push("[视频](" + info.url + ")");
+  if (Array.from(article.querySelectorAll('[data-testid="videoPlayer"], video')).some(el => el.closest("article") === article)) blocks.push("[视频](" + info.url + ")");
 
-  const quote = article.querySelector('div[role="link"]:has([data-testid="tweetText"])');
+  const quote = article.querySelector('div[role="link"]:has([data-testid="tweetText"]), article:has([data-anchor-to-hovered-child])');
   if (quote) {
-    const qName = quote.querySelector('[data-testid="User-Name"]')?.innerText.replace(/\n+/g, " ").trim();
+    const qName = ttExportName(quote);
     const qParts = [qName && "**" + qName + "**", ...ttPartToMd(article, true)].filter(Boolean);
     blocks.push(qParts.join("\n\n").replace(/^(.*)$/gm, (line) => (line ? "> " + line : ">")));
   }
@@ -212,7 +237,10 @@ function ttCloseMenu() {
 
 function ttInjectExport() {
   if (!ttShareButton?.isConnected || ttShareButton.getAttribute("aria-expanded") !== "true") return;
-  const dropdown = document.querySelector('[role="menu"] [data-testid="Dropdown"]');
+  const modern = ttShareButton.dataset?.engagementAction === "share";
+  const dropdown = modern ? document.getElementById(ttShareButton.getAttribute("aria-controls")) :
+    document.querySelector('[role="menu"] [data-testid="Dropdown"]');
+  if (modern && !dropdown?.matches('[role="menu"][data-share-menu]')) return;
   const template = dropdown?.querySelector('[role="menuitem"]:not([data-tt-export])');
   const article = ttShareButton.closest("article");
   if (!template || !article) return;
@@ -225,14 +253,20 @@ function ttInjectExport() {
     if (existing) continue;
     const item = template.cloneNode(true);
     item.setAttribute("data-tt-export", key);
-    item.querySelector("svg path").setAttribute("d", icon);
-    item.querySelector("span").textContent = label;
+    item.removeAttribute("id");
+    const path = item.querySelector("svg path");
+    if (path) path.setAttribute("d", icon);
+    const text = item.querySelector(modern ? ":scope > div" : "span");
+    if (!text) continue;
+    text.textContent = label;
     item.addEventListener("click", (e) => {
       e.stopPropagation();
       ttCloseMenu();
       setTimeout(() => run(article), 100);
     });
-    dropdown.append(item);
+    // New menu items have a wrapper inside a scroll container. Stay inside this menu.
+    const list = modern && template.parentElement !== dropdown ? template.parentElement.parentElement : dropdown;
+    list.append(item);
   }
 }
 

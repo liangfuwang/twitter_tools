@@ -101,22 +101,27 @@ function ttAddFeedback(link) {
 
 // Adds or removes the links for options with "inject". Clones a native nav link so X's styling applies.
 function ttInject() {
-  const nav = document.querySelector('header[role="banner"] nav');
-  const template = nav?.querySelector('[data-testid="AppTabBar_Explore_Link"]');
-  const more = nav?.querySelector('[data-testid="AppTabBar_More_Menu"]');
-  const user = nav?.querySelector('[data-testid="AppTabBar_Profile_Link"]')?.getAttribute("href");
-  if (!template || !more || !user) return;
+  const nav = document.querySelector('header[role="banner"] nav, [data-app-frame-nav] nav');
+  if (!nav) return;
+  const modern = !!nav.closest("[data-app-frame-nav]");
+  const template = nav.querySelector(modern ? 'a[href="/explore"]' : '[data-testid="AppTabBar_Explore_Link"]');
+  const more = nav.querySelector(modern ? ':scope > button[data-slot="xds-menu-trigger"]' : '[data-testid="AppTabBar_More_Menu"]');
+  const profile = nav.querySelector(modern ? 'a:has([data-icon="icon-person"])' : '[data-testid="AppTabBar_Profile_Link"]');
+  const user = profile?.getAttribute("href");
+  const profilePath = /^\/\w{1,15}$/.test(user || "") ? user : null;
   for (const section of TT_SECTIONS) {
     for (const { key, label, inject } of section.options) {
       if (!inject) continue;
       let existing = nav.querySelector('[data-tt-inject="' + key + '"]');
-      if (ttSettings[key]) {
+      const href = inject.includes("{user}") && !profilePath ? null : inject.replace("{user}", profilePath);
+      if (ttSettings[key] || !href || !template || !more) {
         existing?.remove();
         continue;
       }
       // A clone keeps the layout it was copied in. When X switches between the labelled and icon-only nav (window
       // resized or moved to another monitor), copy it again so it matches its neighbours.
-      if (existing && ttHasNativeLabel(existing) !== ttHasNativeLabel(template)) {
+      if (existing && (existing.getAttribute("href") !== href ||
+          ttHasNativeLabel(existing) !== ttHasNativeLabel(template))) {
         existing.remove();
         existing = null;
       }
@@ -124,15 +129,29 @@ function ttInject() {
       const link = template.cloneNode(true);
       link.removeAttribute("data-testid");
       link.setAttribute("data-tt-inject", key);
-      const href = inject.replace("{user}", user);
       link.setAttribute("href", href);
-      link.addEventListener("click", (e) => ttNavigate(e, href));
-      ttAddFeedback(link);
+      // The new router needs its own history state. Use a real link for cloned items there.
+      if (!modern) {
+        link.addEventListener("click", (e) => ttNavigate(e, href));
+        ttAddFeedback(link);
+      }
       link.setAttribute("aria-label", label);
       link.removeAttribute("aria-current");
-      link.querySelector("svg path")?.setAttribute("d", TT_ICONS[key]);
+      if (modern) {
+        link.removeAttribute("data-status");
+        link.classList.remove("active");
+        for (const svg of link.querySelectorAll("svg")) {
+          svg.removeAttribute("data-icon");
+          svg.setAttribute("viewBox", "0 0 24 24");
+          svg.setAttribute("fill", "currentColor");
+          const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          path.setAttribute("d", TT_ICONS[key]);
+          svg.replaceChildren(path);
+        }
+      } else link.querySelector("svg path")?.setAttribute("d", TT_ICONS[key]);
       // X omits label spans entirely in its icon-only nav layout.
-      const text = link.querySelector("span");
+      const text = link.querySelector(modern ? "[data-label]" : "span");
+      if (modern && text) text.setAttribute("data-label", label);
       if (text) text.textContent = label;
       more.before(link);
     }

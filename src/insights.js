@@ -6,25 +6,25 @@ const ttRateEnabled = () => document.documentElement.classList.contains("tt-post
 
 function ttRateMetrics(article) {
   // Ignore quoted/nested posts. The timestamp and analytics link must refer to the same post ID.
-  const time = Array.from(article.querySelectorAll("time")).find(el =>
-    el.closest("article") === article && !el.closest('div[role="link"]'));
-  const href = time?.closest("a")?.getAttribute("href") || "";
-  const id = href.match(/\/status\/(\d+)(?:[/?#]|$)/)?.[1];
-  if (!id) return null;
-  const analytics = Array.from(article.querySelectorAll('a[href*="/analytics"]')).find(el =>
+  const links = article.querySelectorAll('a[href*="/analytics"]');
+  if (!links.length) return null;
+  const status = ttPostStatus(article);
+  if (!status) return null;
+  const analytics = Array.from(links).find(el =>
     el.closest("article") === article &&
-    el.getAttribute("href")?.match(/\/status\/(\d+)\/analytics(?:[?#]|$)/)?.[1] === id);
+    el.getAttribute("href")?.match(/\/status\/(\d+)\/analytics(?:[?#]|$)/)?.[1] === status.id);
   if (!analytics) return null;
   const count = ttParseViewCount(analytics.getAttribute("aria-label")) ?? ttParseViewCount(analytics.textContent);
-  const rate = ttAverageViewsPerHour(count, time.getAttribute("datetime"));
+  const rate = ttAverageViewsPerHour(count, status.createdAt);
   return rate === null ? null : { rate, count };
 }
 
 function ttRateRender(article) {
   const existing = article.querySelector(".tt-post-rate");
   const metrics = ttRateEnabled() ? ttRateMetrics(article) : null;
-  const name = article.querySelector('[data-testid="User-Name"]');
-  const caret = article.querySelector('[data-testid="caret"]');
+  const name = metrics && ttPostName(article);
+  const caret = name && (article.querySelector('[data-testid="caret"]') ||
+    name.parentElement.querySelector('button[data-slot="xds-menu-trigger"]'));
   // The smallest common header row lets the pill flow beside X's controls, without an overlay.
   let header = name;
   while (header && !header.contains(caret)) header = header.parentElement;
@@ -55,7 +55,7 @@ const ttRateObserver = new IntersectionObserver(entries => {
 
 function ttRateScan() {
   const enabled = ttRateEnabled();
-  const articles = enabled ? new Set(document.querySelectorAll('article[data-testid="tweet"]')) : new Set();
+  const articles = enabled ? ttPostArticles() : new Set();
   for (const article of ttRateArticles) {
     if (!articles.has(article)) {
       ttRateObserver.unobserve(article);

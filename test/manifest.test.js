@@ -21,3 +21,12 @@ test("manifest assets exist and classic scripts share a valid global scope", () 
   const popupScripts = [...popup.matchAll(/<script src="([^"]+)"/g)].map(match => path.resolve(path.dirname(popupPath), match[1]));
   assert.doesNotThrow(() => new vm.Script(popupScripts.map(file => fs.readFileSync(file, "utf8")).join("\n")));
 });
+
+test("post adapters are available before export, notes, author information and insights", () => {
+  const scripts = manifest.content_scripts.find(entry => entry.js.includes("src/content.js")).js;
+  const adapter = scripts.indexOf("src/post.js");
+  assert.ok(adapter > scripts.indexOf("src/settings.js"));
+  for (const script of ["export", "notes", "userinfo", "insights"]) {
+    assert.ok(scripts.indexOf("src/" + script + ".js") > adapter, script);
+  }
+});

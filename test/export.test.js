@@ -100,3 +100,48 @@ test("an orphaned copy after an extension reload stops adding menu items", () =>
   assert.equal(disconnected, true);
   assert.equal(menuLookups, 1);
 });
+
+test("app-frame exports only target the active share button's own share menu", () => {
+  let click, lookups = 0, reads = 0;
+  const menu = { matches: () => false, querySelector: () => { reads++; return null; } };
+  const api = load("src/export.js", ["ttInjectExport"], {
+    requestAnimationFrame() {},
+    document: {
+      documentElement: {}, addEventListener: (_, fn) => { click = fn; },
+      getElementById(id) { assert.equal(id, "share-menu"); lookups++; return menu; },
+      querySelector() { assert.fail("unrelated menu queried"); },
+    },
+    MutationObserver: class { observe() {} },
+  });
+  const button = {
+    isConnected: true, dataset: { engagementAction: "retweet" },
+    getAttribute: k => k === "aria-expanded" ? "true" : "share-menu",
+    closest: () => button,
+  };
+  click({ target: button });
+  api.ttInjectExport();
+  assert.equal(lookups, 0);
+  button.dataset.engagementAction = "share";
+  click({ target: button });
+  api.ttInjectExport();
+  assert.equal(lookups, 1);
+  assert.equal(reads, 0);
+  menu.matches = s => s.includes("data-share-menu");
+  api.ttInjectExport();
+  assert.equal(reads, 1);
+});
+
+test("both exports restore original mentions and strip local notes on the copy only", () => {
+  const { ttExportCopy } = load("src/export.js", ["ttExportCopy"], {
+    document: { documentElement: {}, addEventListener() {} }, MutationObserver: class { observe() {} },
+  });
+  const link = { textContent: "@alias", dataset: { ttOrig: "@demo" }, removeAttribute() {} };
+  let removed = false;
+  const copy = {
+    setAttribute() {},
+    querySelectorAll: s => s === ".tt-note-pill" ? [{ remove() { removed = true; } }] : [link],
+  };
+  assert.equal(ttExportCopy({ cloneNode: deep => deep && copy }), copy);
+  assert.equal(removed, true);
+  assert.equal(link.textContent, "@demo");
+});

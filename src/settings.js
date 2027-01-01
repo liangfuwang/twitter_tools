@@ -251,3 +251,11 @@ function ttFormatViewRate(rate) {
   if (rate >= 1e3) return Number((rate / 1e3).toFixed(1)) + "k/h";
   return Math.round(rate) + "/h";
 }
+
+// Modern X displays localized relative times instead of <time datetime>. The high bits
+// of a Snowflake post ID encode milliseconds since X's epoch. Older sequential IDs do not.
+function ttPostDate(id) {
+  if (!/^[1-9]\d{14,18}$/.test(id)) return null;
+  const ms = Number(BigInt(id) >> 22n) + 1288834974657;
+  return ms <= Date.now() ? new Date(ms).toISOString() : null;
+}

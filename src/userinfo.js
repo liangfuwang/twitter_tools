@@ -119,13 +119,13 @@ async function ttUiRun() {
 // --- the block ---
 
 function ttUiOwnHandle() {
-  const href = document.querySelector('header[role="banner"] nav [data-testid="AppTabBar_Profile_Link"]')?.getAttribute("href");
+  const href = document.querySelector('header[role="banner"] nav [data-testid="AppTabBar_Profile_Link"], [data-app-frame-nav] nav a:has([data-icon="icon-person"])')?.getAttribute("href");
   return href ? href.slice(1).toLowerCase() : "";
 }
 
 // Metadata may appear on self/profile posts; follow/bio controls retain their existing exclusions.
 function ttUiHandleOf(article, own) {
-  const userName = article.querySelector('[data-testid="User-Name"]');
+  const userName = ttPostName(article);
   const handle = userName && ttNoteHandle(userName);
   if (!handle) return null;
   return ttUiStatsOn() || ttUiActionsAllowed(handle, own) ? handle : null;
@@ -134,9 +134,13 @@ function ttUiHandleOf(article, own) {
 // The block goes right under the post header (name row): the header is the child of the content column
 // (highest ancestor of the name that does not also hold the avatar) that holds the name.
 function ttUiHeader(article) {
-  const userName = article.querySelector('[data-testid="User-Name"]');
+  const userName = ttPostName(article);
   const avatar = article.querySelector('[data-testid="Tweet-User-Avatar"]');
   if (!userName) return null;
+  if (userName.hasAttribute("data-anchor-to-hovered-child")) {
+    const group = userName.parentElement;
+    return group.classList.contains("x-middot-group") ? group.parentElement : group;
+  }
   let col = userName;
   while (col.parentElement && col.parentElement !== article && !(avatar && col.parentElement.contains(avatar))) col = col.parentElement;
   let header = userName;
@@ -283,7 +287,7 @@ function ttUiScan() {
     ttUiFollowErrors.clear();
     ttUiStateOwner = ttUiOwner();
   }
-  const articles = new Set(document.querySelectorAll('article[data-testid="tweet"]'));
+  const articles = ttPostArticles();
   for (const article of ttUiArticles.keys()) {
     if (!enabled || !articles.has(article)) {
       ttUiSeen.unobserve(article);

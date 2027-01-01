@@ -22,6 +22,7 @@ function setup({ query = async () => ({ data: {} }), sleep = async () => {},
     addEventListener: (type, fn) => { if (type === "click") click = fn; },
   };
   const api = load("src/userinfo.js", ["ttUiScan", "ttUiQueue", "ttUiArticles", "ttUiHeader", "ttUiCacheUser", "ttUiFresh", "ttUiFollow", "ttUiRender", "ttUiHandleOf"], {
+    ...load("src/post.js", ["ttPostName", "ttPostArticles"], { document }),
     document, location: { pathname },
     chrome: { runtime, storage: { local: { get: async () => ({ ttUserCache: cache }), set: async value => { saved.push(value); } } } },
     ttAlive: load("src/settings.js", ["ttAlive"], { chrome: { runtime } }).ttAlive,
@@ -40,7 +41,9 @@ function setup({ query = async () => ({ data: {} }), sleep = async () => {},
     ttGql: query, ttSleep: sleep, setTimeout: fn => (timers.push(fn), 0), clearTimeout,
   });
   function article(handle) {
-    return { isConnected: true, querySelector: selector => selector.includes("User-Name") ? { handle, querySelector: () => null } : null };
+    const post = { isConnected: true, closest: selector => selector === "article" ? post : null,
+      querySelector: selector => selector.includes("User-Name") ? { handle, closest: () => post, querySelector: () => null } : null };
+    return post;
   }
   return { api, articles, flags, observed, article, runtime, timers, saved, intersect: entries => intersect(entries), click: e => click(e) };
 }
@@ -303,4 +306,17 @@ test("an orphaned copy ignores clicks so only the new copy sends a follow reques
   await tick();
   assert.equal(follows, 1);
   assert.equal(prevented, true);
+});
+
+test("app-frame author controls sit below the full header in both timeline and detail", () => {
+  const { api } = setup();
+  const header = { classList: { contains: () => false } };
+  const name = { hasAttribute: key => key === "data-anchor-to-hovered-child", closest: () => post,
+    parentElement: { classList: { contains: key => key === "x-middot-group" }, parentElement: header } };
+  const post = { querySelector: s => s.includes("data-anchor-to-hovered-child") ? name : null };
+  assert.equal(api.ttUiHeader(post), header);
+  name.parentElement = header;
+  assert.equal(api.ttUiHeader(post), header);
+  name.closest = () => ({});
+  assert.equal(api.ttUiHeader(post), null);
 });

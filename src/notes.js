@@ -30,7 +30,7 @@ function ttNoteHandle(box) {
 
 // The element holding the display name: first text block that is not the "@handle" line.
 function ttNoteNameBox(box) {
-  for (const d of box.querySelectorAll("div[dir]")) {
+  for (const d of box.querySelectorAll("div[dir], h1[dir]")) {
     const text = d.textContent.trim();
     if (text && !text.startsWith("@") && !d.closest(".tt-note-pill")) return d;
   }
@@ -70,8 +70,10 @@ function ttNoteSyncButton(host, handle, place) {
 }
 
 function ttNoteScan() {
-  const boxes = '[data-testid="User-Name"], [data-testid="UserName"], [data-testid="UserCell"], [data-testid="HoverCard"]';
-  for (const box of document.querySelectorAll(boxes)) ttNoteSyncPill(box);
+  const boxes = '[data-testid="User-Name"], [data-testid="UserName"], [data-testid="UserCell"], [data-testid="HoverCard"], article [data-anchor-to-hovered-child]';
+  for (const box of document.querySelectorAll(boxes)) {
+    if (!box.closest("[data-tt-export-copy]")) ttNoteSyncPill(box);
+  }
   if (!ttNoteOn("userNotes")) for (const el of document.querySelectorAll(".tt-note-btn")) el.remove();
 
   // Profile header.
@@ -85,13 +87,25 @@ function ttNoteScan() {
     });
   }
 
+  // The app-frame profile has its action row beside the avatar and its handle below the H1.
+  const photo = document.querySelector('[data-app-frame] main a[href$="/photo"]:not(article *)');
+  const name = photo?.parentElement.nextElementSibling;
+  if (name?.querySelector("h1[dir]")) {
+    ttNoteSyncPill(name);
+    const row = photo.nextElementSibling;
+    const handle = ttNoteHandle(name);
+    if (row && handle && photo.getAttribute("href").toLowerCase() === "/" + handle.toLowerCase() + "/photo") {
+      ttNoteSyncButton(row, handle, btn => row.prepend(btn));
+    }
+  }
   ttNoteReplaceMentions();
 }
 
 // Replaces "@handle" link text inside post text with the note. Edits the existing text node so React keeps working.
 function ttNoteReplaceMentions() {
   const replace = ttNoteOn("userNotes") && ttNoteOn("noteReplaceAt");
-  for (const a of document.querySelectorAll('[data-testid="tweetText"] a[href^="/"]')) {
+  for (const a of document.querySelectorAll(':is([data-testid="tweetText"], article [dir="auto"].whitespace-pre-wrap) a[href^="/"]')) {
+    if (a.closest("[data-tt-export-copy]")) continue;
     const node = [...a.childNodes].find((n) => n.nodeType === 3) || a.querySelector("span")?.firstChild;
     if (!node || node.nodeType !== 3) continue;
     const orig = a.dataset.ttOrig ?? node.nodeValue;

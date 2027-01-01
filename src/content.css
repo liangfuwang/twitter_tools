@@ -60,7 +60,7 @@ html.tt-widenTimeline [data-testid="primaryColumn"] div:has(> section) { max-wid
    timeline. The timeline then fills the full width and the right sidebar is hidden. Rules come after compactNav and
    widenTimeline so they win at equal specificity. --tt-page-bg is the page background, synced by content.js. */
 @media (orientation: portrait) {
-  html.tt-portraitFocus header[role="banner"] {
+  html.tt-portraitFocus :is(header[role="banner"], [data-app-frame-nav]) {
     position: fixed !important;
     top: 0 !important;
     bottom: 0 !important;
@@ -75,8 +75,8 @@ html.tt-widenTimeline [data-testid="primaryColumn"] div:has(> section) { max-wid
     transition: transform 0.2s ease 0.3s, box-shadow 0.2s ease 0.3s;
   }
   /* Short delay on open, so passing the mouse over the edge (e.g. towards another monitor) does not flash the nav. */
-  html.tt-portraitFocus header[role="banner"]:hover,
-  html.tt-portraitFocus header[role="banner"]:focus-within {
+  html.tt-portraitFocus :is(header[role="banner"], [data-app-frame-nav]):hover,
+  html.tt-portraitFocus :is(header[role="banner"], [data-app-frame-nav]):focus-within {
     transform: none;
     box-shadow: 0 0 15px rgba(101, 119, 134, 0.3);
     transition-delay: 0.15s;
@@ -141,3 +141,54 @@ html.tt-widenTimeline [data-testid="primaryColumn"] div:has(> section) { max-wid
 .tt-ui-error { margin-top: 4px; overflow-wrap: anywhere; }
 .tt-ui-bio { display: -webkit-box; margin-top: 2px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: break-word; cursor: pointer; }
 .tt-ui-bio.tt-ui-open { display: block; }
+
+/* X's app-frame layout uses a grid, a separate navigation rail and a dock outside the frame. */
+html.tt-navHome [data-app-frame-nav] nav > a[href="/home"],
+html.tt-navExplore [data-app-frame-nav] nav > a[href="/explore"],
+html.tt-navNotifications [data-app-frame-nav] nav > a[href="/notifications"],
+html.tt-navMessages [data-app-frame-nav] nav > a:is([href="/i/chat"], [href="/messages"]),
+html.tt-navCalls [data-app-frame-nav] nav > a[href="/i/calls"],
+html.tt-navGrok [data-app-frame-nav] nav > a[href="/i/grok"],
+html.tt-navPremium [data-app-frame-nav] nav > a[href="/i/premium"],
+html.tt-navCreatorStudio [data-app-frame-nav] nav > a[href="/i/jf/creators/studio"],
+html.tt-navArticles [data-app-frame-nav] nav > a[href="/compose/articles"],
+html.tt-navHistory [data-app-frame-nav] nav > a[href="/i/history"],
+html.tt-navProfile [data-app-frame-nav] nav > a:has([data-icon="icon-person"]),
+html.tt-navMore [data-app-frame-nav] nav > button[data-slot="xds-menu-trigger"],
+html.tt-hideBadges [data-app-frame-nav] nav > :is([href="/notifications"], [href="/i/chat"]) span[aria-label],
+html.tt-hideGrokDrawer [data-slot="xds-dock-window"]:has(> button [data-icon="icon-logo-grok"]),
+html.tt-hideChatDrawer [data-slot="xds-dock-window"]:has(> button [data-icon="icon-chat"]),
+html.tt-hideSidebar [data-app-frame] main ~ aside { display: none !important; }
+
+html.tt-hideMetrics article [data-engagement-action] .x-animated-count-visual { visibility: hidden !important; }
+html.tt-bigTabs [data-app-frame] main [role="tablist"] [role="tab"] :is(span, div) { font-size: 17px !important; }
+html.tt-compactNav [data-app-frame-nav] > div { max-width: 230px !important; }
+html.tt-compactNav [data-app-frame-nav] nav > :is(a, button) { height: 42px !important; flex-shrink: 0; }
+html.tt-compactNav [data-app-frame-nav] nav [data-label] { font-size: 17px !important; }
+html.tt-compactNav [data-app-frame-nav] nav svg { width: 24px !important; height: 24px !important; }
+
+/* Both the outer rail grid and the inner main/aside grid allocate space for the timeline. */
+html.tt-hideSidebar [data-app-frame] > div:has(> [data-app-frame-nav]) {
+  grid-template-columns: auto minmax(0, var(--x-main-column-width)) !important;
+  justify-content: center;
+}
+html.tt-hideSidebar [data-app-frame-nav] + div:has(> main) { grid-template-columns: minmax(0, 1fr) !important; }
+html.tt-widenTimeline [data-app-frame] { --x-main-column-width: 900px !important; }
+@media (min-width: 1024px) {
+  html.tt-widenTimeline:not(.tt-hideSidebar) [data-app-frame-nav] + div:has(> main + aside) {
+    grid-template-columns: minmax(0, 900px) minmax(300px, 1fr) !important;
+  }
+}
+@media (orientation: portrait) {
+  html.tt-portraitFocus [data-app-frame] { --x-main-column-width: 100% !important; max-width: none !important; }
+  html.tt-portraitFocus [data-app-frame] > div:has(> [data-app-frame-nav]),
+  html.tt-portraitFocus [data-app-frame] [data-app-frame-nav] + div:has(> main) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-column: 1 !important;
+  }
+  html.tt-portraitFocus [data-app-frame] main ~ aside { display: none !important; }
+  html.tt-portraitFocus [data-app-frame-nav] > div {
+    --x-sidebar-expanded: 1 !important;
+    width: 256px !important;
+  }
+}

@@ -56,21 +56,21 @@ html.tt-claudeTheme :is([data-testid="primaryColumn"], article[data-testid="twee
   border-color: var(--tt-line) !important;
 }
 
-html.tt-claudeTheme :is([data-testid="tweetText"], [data-testid="tweetTextarea_0"]),
-html.tt-claudeTheme :is([data-testid="tweetText"], [data-testid="tweetTextarea_0"]) :not(pre):not(code) {
+html.tt-claudeTheme :is([data-testid="tweetText"], article [dir="auto"].whitespace-pre-wrap, [data-testid="tweetTextarea_0"]),
+html.tt-claudeTheme :is([data-testid="tweetText"], article [dir="auto"].whitespace-pre-wrap, [data-testid="tweetTextarea_0"]) :not(pre):not(code) {
   font-family: var(--tt-reading-font) !important;
   line-height: 1.7 !important;
 }
-html.tt-claudeTheme [data-testid="tweetText"] {
+html.tt-claudeTheme :is([data-testid="tweetText"], article [dir="auto"].whitespace-pre-wrap) {
   color: var(--tt-ink) !important;
 }
-html.tt-claudeTheme [data-testid="tweetText"] :not(a):not(a *) {
+html.tt-claudeTheme :is([data-testid="tweetText"], article [dir="auto"].whitespace-pre-wrap) :not(a):not(a *) {
   color: inherit !important;
 }
-html.tt-claudeTheme [data-testid="tweetText"] :is(pre, code, pre *, code *) {
+html.tt-claudeTheme :is([data-testid="tweetText"], article [dir="auto"].whitespace-pre-wrap) :is(pre, code, pre *, code *) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
 }
-html.tt-claudeTheme [data-testid="tweetText"] a {
+html.tt-claudeTheme :is([data-testid="tweetText"], article [dir="auto"].whitespace-pre-wrap) a {
   color: var(--tt-accent) !important;
 }
 
@@ -105,3 +105,9 @@ html.tt-claudeTheme :is(#tt-lists-panel button.tt-secondary, #tt-lists-panel .tt
   color: var(--tt-ink) !important;
   background-color: var(--tt-surface) !important;
 }
+
+html.tt-claudeTheme [data-app-frame] :is([data-page-header], [data-app-frame-nav], aside) {
+  background-color: var(--tt-paper) !important;
+}
+html.tt-claudeTheme [data-app-frame] .text-primary { color: var(--tt-ink) !important; }
+html.tt-claudeTheme [data-app-frame] .text-secondary { color: var(--tt-muted) !important; }

@@ -31,22 +31,25 @@ function setup(withText, page = {}) {
     constructor() {
       this.attrs = { "data-testid": "AppTabBar_Explore_Link", "aria-current": "page" };
       this.firstElementChild = { style: {}, children: [{ className: "icon" }, ...(withText ? [{ className: "label" }] : [])] };
-      this.text = withText ? { textContent: "探索" } : null;
+      this.text = withText ? { textContent: "探索", setAttribute(k, v) { this[k] = v; } } : null;
+      this.classList = { remove() {} };
       this.path = { setAttribute: (key, value) => { this.icon = value; } };
       this.events = {};
     }
     cloneNode() { const copy = new Link(); copy.firstElementChild.children = [...this.firstElementChild.children]; return copy; }
+    querySelectorAll() { return []; }
     querySelector(selector) { return selector === "svg path" ? this.path : this.text; }
+    getAttribute(key) { return this.attrs[key]; }
     setAttribute(key, value) { this.attrs[key] = value; }
     removeAttribute(key) { delete this.attrs[key]; }
     addEventListener(key, value) { this.events[key] = value; }
     remove() { links.delete(this.attrs["data-tt-inject"]); }
   }
   const template = new Link();
-  const nav = { children: page.navItems || [], querySelector(selector) {
-    if (selector.includes("Explore_Link")) return template;
-    if (selector.includes("More_Menu")) return { before: link => links.set(link.attrs["data-tt-inject"], link) };
-    if (selector.includes("Profile_Link")) return { getAttribute: () => "/viewer" };
+  const nav = { children: page.navItems || [], closest: s => page.modern && s === "[data-app-frame-nav]", querySelector(selector) {
+    if (selector.includes(page.modern ? "/explore" : "Explore_Link")) return template;
+    if (selector.includes(page.modern ? "xds-menu-trigger" : "More_Menu")) return { before: link => links.set(link.attrs["data-tt-inject"], link) };
+    if (selector.includes(page.modern ? "icon-person" : "Profile_Link")) return { getAttribute: () => page.modern ? page.profile : "/viewer" };
     return links.get(/data-tt-inject="([^"]+)"/.exec(selector)?.[1]) || null;
   } };
   const defaults = { navLists: true, hideBadges: false };
@@ -158,4 +161,26 @@ test("an injected shortcut is copied again when X switches between labelled and 
   assert.equal(second.firstElementChild.children.length, 1);
   env.inject();
   assert.equal(env.links.get("navLists"), second);
+});
+
+test("app-frame shortcuts update when the viewer changes and never use an unknown profile", () => {
+  const page = { modern: true, profile: "/first" };
+  const env = setup(true, page);
+  env.show();
+  const first = env.links.get("navLists");
+  assert.equal(first.text["data-label"], "列表");
+  assert.equal(first.text.textContent, "列表");
+  assert.equal(first.attrs.href, "/first/lists");
+  assert.equal(first.events.click, undefined);
+  env.inject();
+  assert.equal(env.links.get("navLists"), first);
+  page.profile = "/next";
+  env.observer.fire();
+  assert.equal(env.links.get("navLists").attrs.href, "/next/lists");
+  page.profile = null;
+  env.observer.fire();
+  assert.equal(env.links.size, 0);
+  page.profile = "/not/a/profile";
+  env.observer.fire();
+  assert.equal(env.links.size, 0);
 });

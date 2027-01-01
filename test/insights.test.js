@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./helpers");
-const helpers = load("src/settings.js", ["ttMetricNumber", "ttParseUser", "ttAuthorBadges", "ttParseViewCount", "ttAverageViewsPerHour", "ttFormatViewRate"]);
+const helpers = load("src/settings.js", ["ttPostDate", "ttMetricNumber", "ttParseUser", "ttAuthorBadges", "ttParseViewCount", "ttAverageViewsPerHour", "ttFormatViewRate"]);
 const now = Date.parse("2026-10-24T12:00:00Z");
 
 const flags = { authorFollowers: true, authorLarge: true, authorVeteran: true };
@@ -54,7 +54,10 @@ class Element {
   getAttribute(name) { return this.attrs[name] ?? null; }
   contains(node) { return !!node && (this === node || this.children.some(c => c.contains(node))); }
   get nextElementSibling() { return this.parentElement?.children[this.parentElement.children.indexOf(this) + 1] || null; }
+  hasAttribute(name) { return Object.hasOwn(this.attrs, name); }
   matches(selector) {
+    if (selector.includes(", ")) return selector.split(", ").some(part => this.matches(part));
+    if (/^\[[\w-]+\]$/.test(selector)) return this.hasAttribute(selector.slice(1, -1));
     if (selector.startsWith(".")) return this.className.split(" ").includes(selector.slice(1));
     const attr = selector.match(/^(\w+)?\[([^=*]+)(\*?=)"([^"]*)"\]$/);
     if (attr) return (!attr[1] || this.tagName === attr[1].toUpperCase()) && (attr[3] === "*=" ? this.attrs[attr[2]]?.includes(attr[4]) : this.attrs[attr[2]] === attr[4]);
@@ -89,6 +92,7 @@ function setup(articles) {
     querySelectorAll: () => articles, createElement: tag => new Element(tag), addEventListener() {},
     removeEventListener: () => { stopped.visibility = true; } };
   const api = load("src/insights.js", ["ttRateMetrics", "ttRateRender", "ttRateScan", "ttRateArticles", "ttRateVisible"], {
+    ...load("src/post.js", ["ttPostArticles", "ttPostName", "ttPostStatus"], { document, ...helpers }),
     ...helpers, document, requestAnimationFrame: fn => fn(), setInterval: fn => { refresh = fn; return 1; },
     clearInterval: () => { stopped.interval = true; },
     ttAlive: load("src/settings.js", ["ttAlive"], { chrome: { runtime } }).ttAlive,
@@ -159,4 +163,52 @@ test("an orphaned copy after an extension reload stops observing and refreshing"
   assert.equal(env.api.ttRateVisible.size, 0);
   env.mutate();
   assert.equal(env.api.ttRateArticles.size, 0);
+});
+
+test("app-frame detail uses its own status ID and ignores quoted articles and body links", () => {
+  const created = Date.now() - 3600000;
+  const id = String(BigInt(created - 1288834974657) << 22n);
+  const article = new Element("article");
+  const header = new Element("div");
+  const name = new Element("div", { "data-anchor-to-hovered-child": "" });
+  const controls = new Element("div");
+  controls.append(new Element("button", { "data-slot": "xds-menu-trigger" }));
+  header.append(name, controls);
+  const link = new Element("a", { href: "/demo/status/" + id, "data-base-ui-tooltip-trigger": "" });
+  const views = new Element("a", { href: "/demo/status/" + id + "/analytics" }, "1.2万浏览");
+  const quote = new Element("article");
+  quote.append(new Element("a", { href: "/other/status/123", "data-base-ui-tooltip-trigger": "" }),
+    new Element("a", { href: "/other/status/123/analytics" }, "100万浏览"));
+  const body = new Element("div", { "data-testid": "tweetText" });
+  body.append(new Element("a", { href: "/other/status/999", "data-base-ui-tooltip-trigger": "" }));
+  article.append(header, quote, body, link);
+  const env = setup([article]);
+  env.intersect(article);
+  assert.equal(article.querySelector(".tt-post-rate"), null);
+  article.append(views);
+  env.refresh();
+  assert.equal(header.querySelector(".tt-post-rate").textContent, "🔥 12k/h");
+  assert.equal(helpers.ttPostDate(id), new Date(created).toISOString());
+  link.remove();
+  env.refresh();
+  assert.equal(header.querySelector(".tt-post-rate"), null);
+});
+
+test("invalid, sequential and future post IDs do not create a timestamp", () => {
+  for (const id of ["123", "not-an-id", "-22222222222222222", "9999999999999999999"]) {
+    assert.equal(helpers.ttPostDate(id), null);
+  }
+});
+
+test("new timeline binds to the nearest post and ignores detached image-export copies", () => {
+  const outer = new Element("article");
+  const post = new Element("article");
+  const share = new Element("button");
+  const copy = new Element("article", { "data-tt-export-copy": "" });
+  const copyShare = new Element("button");
+  copy.append(copyShare);
+  post.append(share);
+  outer.append(post);
+  const env = setup([share, copyShare]);
+  assert.deepEqual([...env.observed], [post]);
 });
