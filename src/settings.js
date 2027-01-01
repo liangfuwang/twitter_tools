@@ -152,12 +152,51 @@ function ttNormalizeNotes(data) {
   return out;
 }
 
+// The app-frame site publishes its Relay operation in the profile page's bootstrap.
+// Read JSON only. Never evaluate page scripts or accept arbitrary request destinations.
+function ttProfileConfig(html) {
+  for (const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const source = script[1];
+    if (!source.includes('"UserByScreenName"')) continue;
+    const match = source.match(/\((\{\s*"bearer"[\s\S]*\})\)\s*;?\s*$/);
+    if (!match) continue;
+    let config;
+    try { config = JSON.parse(match[1]); } catch { continue; }
+    const { opName, opId, graphqlUrl, staticVars, bearer } = config;
+    if (opName !== "UserByScreenName" || !/^[\w-]{10,80}$/.test(opId) ||
+        graphqlUrl !== "https://api.x.com/graphql" || !/^Bearer [A-Za-z0-9%._~-]+$/.test(bearer) ||
+        typeof staticVars?.screenName !== "string") continue;
+    const vars = {};
+    for (const [key, value] of Object.entries(staticVars)) {
+      if (typeof value === "boolean" && (key === "withIdentity" || key.startsWith("__relay_internal__pv__"))) {
+        vars[key] = value;
+      }
+    }
+    return { opId, vars, bearer: bearer.slice(7) };
+  }
+  return null;
+}
+
+// Fail closed on a changed response shape or redirected profile. Do not turn a
+// missing relationship into permission to follow an already-followed user.
+function ttProfileResult(json, handle) {
+  const result = json?.data?.user_result_by_screen_name?.result;
+  if (result?.__typename === "UserUnavailable") return null;
+  if (result?.__typename !== "User" || typeof result.rest_id !== "string" || !/^\d+$/.test(result.rest_id) ||
+      typeof result.core?.screen_name !== "string" || result.core.screen_name.toLowerCase() !== handle.toLowerCase()) {
+    throw new Error("账号信息已变化，请刷新页面后重试");
+  }
+  return result;
+}
+
 // Reduces a UserByScreenName result to what the author info block needs; null if it is not a normal user.
 // Reads the current schema (relationship_counts, profile_bio) and falls back to the older legacy fields.
 function ttParseUser(r) {
   if (!r || r.__typename !== "User" || !r.rest_id) return null;
   const legacy = r.legacy || {};
   const rp = r.relationship_perspectives || {};
+  const ms = ttMetricNumber(r.core?.created_at_ms);
+  const joined = ms && ms <= Date.now() ? new Date(ms).toISOString() : null;
   let bio = r.profile_bio?.description ?? legacy.description ?? "";
   const urls = r.profile_bio?.entities?.description?.urls ?? legacy.entities?.description?.urls ?? [];
   for (const u of urls) if (u.url && u.display_url) bio = bio.split(u.url).join(u.display_url);
@@ -165,10 +204,10 @@ function ttParseUser(r) {
     id: r.rest_id,
     bio: bio.trim(),
     followers: ttMetricNumber(r.relationship_counts?.followers ?? legacy.followers_count),
-    createdAt: ttValidDate(r.core?.created_at ?? legacy.created_at ?? r.created_at),
-    followed: Boolean(rp.following ?? legacy.following),
+    createdAt: joined || ttValidDate(r.core?.created_at ?? legacy.created_at ?? r.created_at),
+    followed: Boolean(rp.following ?? r.is_following ?? legacy.following),
     requested: Boolean(r.follow_request_sent ?? legacy.follow_request_sent),
-    blocking: Boolean(rp.blocking),
+    blocking: Boolean(rp.blocking || rp.blocked_by),
     protected: Boolean(r.privacy?.protected ?? legacy.protected),
   };
 }

@@ -88,7 +88,9 @@ function ttUiReportError(error) {
     return;
   }
   const category = /^(无法读取 X 的接口信息|X 的接口信息格式无效|没有找到接口)/.test(error.message) ? "api-metadata" :
-    error.status === 429 ? "rate-limit" : error.status ? "http" : "request";
+    error.status === 429 ? "rate-limit" : error.status === 200 ? "graphql" :
+    Number.isInteger(error.status) ? "http-" + error.status :
+    error.message?.startsWith("账号信息已变化") ? "profile-shape" : "request";
   if (root.dataset.ttAuthorError !== category) root.dataset.ttAuthorError = category;
 }
 
@@ -126,6 +128,7 @@ async function ttUiRun() {
         } else {
           ttUiPausedUntil = Date.now() + 30000;
         }
+        ttUiQueueScan();
       }
       await ttSleep(300);
     }
@@ -221,7 +224,7 @@ function ttUiFollowError(error) {
   if (status === 404) return "X 接口或账号不可用（" + details + "），请刷新页面或使用原生关注按钮";
   if (details) return "X 请求失败（" + details + "），请稍后重试";
   const message = error?.message || "";
-  if (/^(登录账号已变化|账号信息已变化|无法读取 X 的接口信息|X 的接口信息格式无效|没有找到接口)/.test(message)) return message;
+  if (/^(登录账号已变化|账号信息已变化|无法确认关注关系|无法读取 X 的接口信息|X 的接口信息格式无效|没有找到接口)/.test(message)) return message;
   return "关注请求未完成，请检查网络或尝试页面原生关注按钮";
 }
 
@@ -263,10 +266,15 @@ async function ttUiFollow(btn) {
   ttUiFollowBusy.add(key);
   ttUiScan();
   try {
-    const result = await ttFollowAndNotifyUser(handle, cached.id);
+    const checkOnly = cached.followed || cached.requested ||
+      ["notifyFailed", "requested", "unconfirmed"].includes(ttUiFollowState(handle));
+    const result = await ttFollowAndNotifyUser(handle, cached.id, { checkOnly });
     if (ttUiOwnHandle() !== owner || ttOwnId() !== viewer) return;
     ttUiCacheUser(key, result.user);
-    ttUiFollowStates.set(key, result.status);
+    if (result.status === "notFollowing") {
+      ttUiFollowStates.delete(key);
+      ttUiFollowErrors.set(key, "当前未关注，未提交新请求。如需关注，请再次点击关注");
+    } else ttUiFollowStates.set(key, result.status);
     if (["notifyFailed", "requested", "unconfirmed"].includes(result.status)) ttUiCache[key].followStatus = result.status;
     else delete ttUiCache[key].followStatus;
     ttUiSave();
@@ -295,6 +303,13 @@ const ttUiSeen = new IntersectionObserver(
   },
   { rootMargin: "400px 0px" }
 );
+
+// No verified relationship is available after an API failure. The fallback only
+// opens X's own menu for this post. It never selects an item or attempts a write.
+function ttUiNativeMenu(article) {
+  const button = ttUiHeader(article)?.querySelector('button[data-slot="xds-menu-trigger"][aria-haspopup="menu"]');
+  return button?.closest("article") === article ? button : null;
+}
 
 function ttUiScan() {
   if (!ttUiReady) return;
@@ -329,15 +344,25 @@ function ttUiScan() {
       }
     }
     if (key && ttUiVisible.has(article)) ttUiWant(key);
-    if (!u) {
+    const fallback = !u && handle && !ttUiFresh(key) && document.documentElement.dataset.ttAuthorError &&
+      ttUiOn("quickFollow") && ttUiActionsAllowed(handle, own) && ttUiVisible.has(article) &&
+      article.closest?.("[data-app-frame]") && ttUiNativeMenu(article);
+    const header = (u || fallback) && ttUiHeader(article);
+    if (!header) {
       block?.remove();
       continue;
     }
     if (!block) block = ttUiEl("div", "tt-ui");
-    const header = ttUiHeader(article);
-    if (!header) continue;
     if (header.nextElementSibling !== block) header.after(block);
-    ttUiRender(block, handle, u);
+    if (u) ttUiRender(block, handle, u);
+    else if (block.dataset.ttSig !== "native") {
+      block.dataset.ttSig = "native";
+      const btn = ttUiEl("button", "tt-ui-menu", "关注选项");
+      btn.type = "button";
+      btn.title = "暂时无法读取作者信息，打开 X 原生菜单。发帖通知需在个人主页手动开启";
+      block.replaceChildren(btn);
+      block.hidden = false;
+    }
   }
   for (const handle of ttUiQueue) if (!ttUiNear(handle)) ttUiQueue.delete(handle);
   if (!enabled) for (const el of document.querySelectorAll(".tt-ui")) el.remove();
@@ -352,8 +377,12 @@ document.addEventListener(
     e.preventDefault();
     e.stopPropagation();
     const follow = e.target.closest(".tt-ui-follow");
-    if (follow) ttUiFollow(follow);
-    else e.target.closest(".tt-ui-bio")?.classList.toggle("tt-ui-open");
+    if (follow) {
+      if (e.isTrusted) ttUiFollow(follow);
+    } else if (e.isTrusted && e.target.closest(".tt-ui-menu")) {
+      const article = e.target.closest("article");
+      if (article && ttUiOn("quickFollow")) ttUiNativeMenu(article)?.click();
+    } else e.target.closest(".tt-ui-bio")?.classList.toggle("tt-ui-open");
   },
   true
 );

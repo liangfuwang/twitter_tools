@@ -292,6 +292,7 @@ test("an orphaned copy ignores clicks so only the new copy sends a follow reques
   const button = { disabled: false, dataset: { ttHandle: "Jack" } };
   let prevented = false;
   const event = {
+    isTrusted: true,
     target: { closest: selector => selector === ".tt-ui" || selector === ".tt-ui-follow" ? button : null },
     preventDefault: () => { prevented = true; },
     stopPropagation() {},
@@ -302,6 +303,9 @@ test("an orphaned copy ignores clicks so only the new copy sends a follow reques
   assert.equal(follows, 0);
   assert.equal(prevented, false);
   env.runtime.id = "test";
+  env.click({ ...event, isTrusted: false });
+  await tick();
+  assert.equal(follows, 0);
   env.click(event);
   await tick();
   assert.equal(follows, 1);

@@ -82,10 +82,56 @@ function ttHttpError(res, json) {
   return err;
 }
 
+// X's app-frame site no longer exposes the webpack operation registry. The public profile
+// shell carries the current Relay ID and defaults. Keep them only in this isolated world.
+let ttProfilePending = null;
+async function ttProfileOperation(handle) {
+  if (!ttProfilePending) {
+    ttProfilePending = (async () => {
+      const res = await fetch("/" + handle, {
+        credentials: "omit", redirect: "error", headers: { Accept: "text/html" },
+      });
+      if (!res.ok) throw ttHttpError(res);
+      const config = ttProfileConfig(await res.text());
+      if (!config) throw new Error("无法读取 X 的接口信息，请刷新页面后重试");
+      return config;
+    })().catch(error => {
+      ttProfilePending = null;
+      throw error;
+    });
+  }
+  return ttProfilePending;
+}
+
+async function ttWebProfile(handle, signal) {
+  if (!/^[a-zA-Z0-9_]{1,15}$/.test(handle)) throw new Error("账号信息已变化，请刷新页面后重试");
+  const viewer = ttOwnId();
+  const op = await ttProfileOperation(handle);
+  if (viewer !== ttOwnId()) throw new Error("登录账号已变化，请刷新页面后重试");
+  const variables = { ...op.vars, screenName: handle };
+  // This Relay provider describes the actual viewer, not an experiment. The public
+  // bootstrap is anonymous. Never override any unrelated feature switches.
+  const loggedIn = "__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider";
+  if (Object.hasOwn(variables, loggedIn)) variables[loggedIn] = Boolean(viewer);
+  const params = new URLSearchParams({ variables: JSON.stringify(variables) });
+  const res = await fetch("https://api.x.com/graphql/" + op.opId + "/UserByScreenName?" + params, {
+    credentials: "include", redirect: "error", cache: "no-store", signal, headers: ttHeaders(op.bearer),
+  });
+  const json = await res.json().catch(() => null);
+  if (res.status === 404) ttProfilePending = null;
+  if (!res.ok || !json || json.errors?.length) throw ttHttpError(res, json);
+  if (viewer !== ttOwnId()) throw new Error("登录账号已变化，请刷新页面后重试");
+  return { data: { user: { result: ttProfileResult(json, handle) } }, webViewer: viewer };
+}
+
 // opts.retry = false: throw on 429 instead of waiting and retrying (for background fetches).
 // opts.allowPartial = true: only the list overview's known DecodeException can retain query data.
 // Members and all mutations remain strict; ttFetchLists must still verify usable list records.
 async function ttGql(name, variables, mutation, opts = {}) {
+  if (!mutation && name === "UserByScreenName" && document.querySelector?.("[data-app-frame]")) {
+    opts.signal?.throwIfAborted();
+    return ttWebProfile(variables.screen_name, opts.signal);
+  }
   const { ops, bearer } = await ttGetOps([name], mutation && /^List(?:Add|Remove)Member$/.test(name));
   const op = ops[name];
   // Feature names are not feature values. Preserve X's false flags; do not opt into
@@ -129,12 +175,18 @@ async function ttGql(name, variables, mutation, opts = {}) {
 }
 
 // POST to a v1.1 REST endpoint (e.g. "friendships/create.json") with a form body; resolves with the parsed JSON.
-async function ttRestPost(path, form) {
-  const { bearer } = await ttGetOps();
-  const res = await fetch("/i/api/1.1/" + path, {
+async function ttRestPost(path, form, webViewer) {
+  // Bind the write to the transport used by the verified read. Never replay a POST on another host.
+  const modern = webViewer !== undefined;
+  const op = modern ? await ttProfilePending : await ttGetOps();
+  if (modern && (!op || !webViewer || webViewer !== ttOwnId())) throw new Error("登录账号已变化，请刷新页面后重试");
+  if (modern && path === "friendships/update.json") form = { id: form.user_id, device: form.device };
+  const base = modern ? "https://api.x.com/1.1/" : "/i/api/1.1/";
+  const res = await fetch(base + path, {
+    redirect: "error",
     method: "POST",
     credentials: "include",
-    headers: { ...ttHeaders(bearer), "content-type": "application/x-www-form-urlencoded" },
+    headers: { ...ttHeaders(op.bearer), "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form),
   });
   const json = await res.json().catch(() => null);

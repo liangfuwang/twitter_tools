@@ -100,7 +100,7 @@ function ttCleanCopy(article) {
   const copy = ttExportCopy(article);
   const bar = copy.querySelector('[data-testid="reply"]')?.closest('[role="group"]') ||
     copy.querySelector('[data-engagement-action="reply"]')?.parentElement;
-  for (const el of copy.querySelectorAll('button[data-slot="xds-menu-trigger"], .tt-ui-follow')) el.remove();
+  for (const el of copy.querySelectorAll('button[data-slot="xds-menu-trigger"], .tt-ui-follow, .tt-ui-menu')) el.remove();
   let parent = bar?.parentElement;
   bar?.remove();
   while (parent && parent !== copy && !parent.firstElementChild) {
