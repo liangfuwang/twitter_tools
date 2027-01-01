@@ -184,3 +184,13 @@ test("app-frame shortcuts update when the viewer changes and never use an unknow
   env.observer.fire();
   assert.equal(env.links.size, 0);
 });
+
+test("app-frame widening and portrait focus both lift the independent virtualized timeline cap", () => {
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "../src/content.css"), "utf8");
+  for (const [key, width] of [["widenTimeline", "900px"], ["portraitFocus", "100%"]]) {
+    const selector = "html.tt-" + key + " [data-app-frame] {";
+    const rule = css.split(selector)[1]?.split("}")[0];
+    assert.ok(rule?.includes("--x-main-column-width: " + width), key + " outer column");
+    assert.ok(rule.includes("--x-timeline-max-width: 100%"), key + " inner list");
+  }
+});

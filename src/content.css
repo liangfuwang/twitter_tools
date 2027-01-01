@@ -173,14 +173,22 @@ html.tt-hideSidebar [data-app-frame] > div:has(> [data-app-frame-nav]) {
   justify-content: center;
 }
 html.tt-hideSidebar [data-app-frame-nav] + div:has(> main) { grid-template-columns: minmax(0, 1fr) !important; }
-html.tt-widenTimeline [data-app-frame] { --x-main-column-width: 900px !important; }
+/* The virtualized list has its own 600px fallback, independent of the outer column. */
+html.tt-widenTimeline [data-app-frame] {
+  --x-main-column-width: 900px !important;
+  --x-timeline-max-width: 100% !important;
+}
 @media (min-width: 1024px) {
   html.tt-widenTimeline:not(.tt-hideSidebar) [data-app-frame-nav] + div:has(> main + aside) {
     grid-template-columns: minmax(0, 900px) minmax(300px, 1fr) !important;
   }
 }
 @media (orientation: portrait) {
-  html.tt-portraitFocus [data-app-frame] { --x-main-column-width: 100% !important; max-width: none !important; }
+  html.tt-portraitFocus [data-app-frame] {
+    --x-main-column-width: 100% !important;
+    --x-timeline-max-width: 100% !important;
+    max-width: none !important;
+  }
   html.tt-portraitFocus [data-app-frame] > div:has(> [data-app-frame-nav]),
   html.tt-portraitFocus [data-app-frame] [data-app-frame-nav] + div:has(> main) {
     grid-template-columns: minmax(0, 1fr) !important;

@@ -79,6 +79,19 @@ function ttUiNear(handle) {
   return ttUiNeeded() && [...ttUiVisible].some((article) => article.isConnected && ttUiArticles.get(article) === handle);
 }
 
+// Surface only a coarse failure category for DOM-only diagnostics. Never include
+// handles, response text, request URLs or account details in this page-visible attribute.
+function ttUiReportError(error) {
+  const root = document.documentElement;
+  if (!error) {
+    if (root.dataset.ttAuthorError) delete root.dataset.ttAuthorError;
+    return;
+  }
+  const category = /^(无法读取 X 的接口信息|X 的接口信息格式无效|没有找到接口)/.test(error.message) ? "api-metadata" :
+    error.status === 429 ? "rate-limit" : error.status ? "http" : "request";
+  if (root.dataset.ttAuthorError !== category) root.dataset.ttAuthorError = category;
+}
+
 async function ttUiRun() {
   if (ttUiRunning) return;
   ttUiRunning = true;
@@ -96,10 +109,15 @@ async function ttUiRun() {
       const owner = ttUiOwner();
       try {
         const json = await ttGql("UserByScreenName", { screen_name: handle }, false, { retry: false });
+        if (!ttUiAlive()) return ttUiStop();
         if (owner !== ttUiOwner()) continue;
+        ttUiReportError(null);
         ttUiCacheUser(key, ttParseUser(json.data?.user?.result));
         ttUiQueueScan();
       } catch (e) {
+        if (!ttUiAlive()) return ttUiStop();
+        if (owner !== ttUiOwner() || !ttUiNeeded()) continue;
+        ttUiReportError(e);
         if (e.status === 429) {
           // Rate limited: wait for the reset (at most 15 minutes) and try this handle again.
           const reset = e.resetAt ? e.resetAt * 1000 - Date.now() : 5 * 60 * 1000;
@@ -282,6 +300,7 @@ function ttUiScan() {
   if (!ttUiReady) return;
   const enabled = ttUiNeeded();
   const own = ttUiOwnHandle();
+  if (!enabled || ttUiStateOwner !== ttUiOwner()) ttUiReportError(null);
   if (ttUiStateOwner !== ttUiOwner()) {
     ttUiFollowStates.clear();
     ttUiFollowErrors.clear();

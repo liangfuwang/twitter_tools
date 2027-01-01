@@ -15,7 +15,7 @@ function setup({ query = async () => ({ data: {} }), sleep = async () => {},
   const observed = new Set();
   let intersect, click;
   const document = {
-    documentElement: { classList: { contains: key => flags.has(key) } },
+    documentElement: { dataset: {}, classList: { contains: key => flags.has(key) } },
     querySelector: () => ownHandle ? { getAttribute: () => "/" + ownHandle } : null,
     querySelectorAll: selector => selector.startsWith("article") ? articles : [],
     createElement: element,
@@ -45,7 +45,7 @@ function setup({ query = async () => ({ data: {} }), sleep = async () => {},
       querySelector: selector => selector.includes("User-Name") ? { handle, closest: () => post, querySelector: () => null } : null };
     return post;
   }
-  return { api, articles, flags, observed, article, runtime, timers, saved, intersect: entries => intersect(entries), click: e => click(e) };
+  return { api, articles, flags, observed, article, diagnostics: document.documentElement.dataset, runtime, timers, saved, intersect: entries => intersect(entries), click: e => click(e) };
 }
 
 function element(tag) {
@@ -319,4 +319,18 @@ test("app-frame author controls sit below the full header in both timeline and d
   assert.equal(api.ttUiHeader(post), header);
   name.closest = () => ({});
   assert.equal(api.ttUiHeader(post), null);
+});
+
+test("author metadata failures expose only a category and clear when disabled", async () => {
+  const env = setup({ query: async () => { throw new Error("X 的接口信息格式无效，private detail"); } });
+  await tick();
+  const article = env.article("Demo");
+  env.articles.push(article);
+  env.api.ttUiScan();
+  env.intersect([{ target: article, isIntersecting: true }]);
+  await tick();
+  assert.deepEqual(env.diagnostics, { ttAuthorError: "api-metadata" });
+  env.flags.clear();
+  env.api.ttUiScan();
+  assert.deepEqual(env.diagnostics, {});
 });

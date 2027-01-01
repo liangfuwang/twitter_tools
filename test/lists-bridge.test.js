@@ -38,3 +38,11 @@ test("bridge tolerates missing initial feature state without inventing enabled v
   const env = setup(undefined);
   assert.deepEqual(env.request().ops.ListMembers.featureValues, {});
 });
+
+test("without the legacy page bundle the bridge cannot supply an author query or list operations", () => {
+  const env = setup(undefined);
+  delete env.window.webpackChunk_twitter_responsive_web;
+  const result = env.request();
+  assert.deepEqual(result.ops, {});
+  assert.equal(result.bearer, undefined);
+});
